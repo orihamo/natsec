@@ -1400,6 +1400,14 @@ function renderReview(index, focusMain) {
 async function boot() {
   updateDeadline();
   initLanguageSwitch();
+  // Pasting the full link into a tab that already has the site open only changes the hash,
+  // so the page does not load again by itself: take the key and reload.
+  window.addEventListener('hashchange', () => {
+    if (/[#&]k=/.test(window.location.hash)) {
+      takeAccessKey();
+      window.location.reload();
+    }
+  });
   await loadUnits();
   if (app.locked && app.units.length === 0) {
     renderScreen(el('p', null, 'האתר נעול. פתחו פעם אחת את הקישור המלא שקיבלתם, במכשיר הזה.'), false);
