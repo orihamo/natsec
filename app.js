@@ -563,7 +563,7 @@ function renderHome(focusMain) {
       bdi(4),
       ' על חומר שנדון בכיתה.'
     ),
-    el('p', null, 'האתר מכסה מצגות וקריאת חובה. הקלטות השיעורים לא נכללות.')
+    el('p', null, 'האתר מכסה מצגות, קריאת חובה ושאלות על דברי המרצה בהקלטות השיעורים (מתמלול אוטומטי של ההקלטות).')
   );
   root.append(noteSec);
 
@@ -917,13 +917,21 @@ function drawMockItems() {
     if (r.length > 0) readingByUnit.set(unit.id, r);
   }
 
+  // Up to 4 class-discussion questions, as in the real quiz; slides fill the rest of the 14.
+  const classDrawn = shuffle(
+    app.units.flatMap((unit) =>
+      unit.questions.filter((q) => q.kind === 'class').map((question) => ({ unitId: unit.id, question }))
+    )
+  ).slice(0, 4);
+  const slideTarget = 14 - classDrawn.length;
+
   const drawn = [];
-  // 14 slides spread evenly across units
+  // Slides spread evenly across units
   const slideUnitIds = shuffle(Array.from(slidesByUnit.keys()));
-  while (drawn.length < 14 && slideUnitIds.length > 0) {
+  while (drawn.length < slideTarget && slideUnitIds.length > 0) {
     let added = false;
     for (const uid of slideUnitIds) {
-      if (drawn.length >= 14) break;
+      if (drawn.length >= slideTarget) break;
       const list = slidesByUnit.get(uid);
       if (list && list.length > 0) {
         drawn.push({ unitId: uid, question: list.pop() });
@@ -952,7 +960,7 @@ function drawMockItems() {
     }
   }
 
-  const combined = shuffle([...drawn, ...readingDrawn]);
+  const combined = shuffle([...drawn, ...readingDrawn, ...classDrawn]);
   return combined.map(({ unitId, question }) => {
     const { order, correctDisplayIdx } = shuffleOptionIndices(
       question.opts.length,
@@ -1062,6 +1070,7 @@ function renderMockActive(focusMain) {
     const byKind = {
       slides: { got: 0, asked: 0 },
       reading: { got: 0, asked: 0 },
+      class: { got: 0, asked: 0 },
     };
     let score = 0;
     let total = 0;
@@ -1076,7 +1085,7 @@ function renderMockActive(focusMain) {
       byUnit[it.unitId].asked += 1;
       if (isRight) byUnit[it.unitId].got += 1;
 
-      const kindKey = it.kind === 'reading' ? 'reading' : 'slides';
+      const kindKey = byKind[it.kind] ? it.kind : 'slides';
       byKind[kindKey].asked += 1;
       if (isRight) byKind[kindKey].got += 1;
 
@@ -1318,10 +1327,14 @@ function renderResultView(result, isNewMock, focusMain) {
   const kindBody = el('tbody');
   const slidesC = (result.byKind && result.byKind.slides) || { got: 0, asked: 0 };
   const readingC = (result.byKind && result.byKind.reading) || { got: 0, asked: 0 };
+  const classC = (result.byKind && result.byKind.class) || { got: 0, asked: 0 };
   kindBody.append(
     el('tr', null, el('td', null, 'מצגות'), el('td', null, bdi(`${slidesC.got}/${slidesC.asked}`))),
     el('tr', null, el('td', null, 'קריאה'), el('td', null, bdi(`${readingC.got}/${readingC.asked}`)))
   );
+  if (classC.asked > 0) {
+    kindBody.append(el('tr', null, el('td', null, 'דיון בכיתה'), el('td', null, bdi(`${classC.got}/${classC.asked}`))));
+  }
   kindTable.append(kindBody);
   root.append(el('section', null, el('h2', null, 'לפי סוג חומר'), el('div', { className: 'table-wrap' }, kindTable)));
 
