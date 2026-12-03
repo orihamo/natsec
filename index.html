@@ -2,10 +2,10 @@
 <html lang="he" dir="rtl">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="robots" content="noindex,nofollow">
-  <meta name="description" content="תרגול לבוחן בקורס יסודות הביטחון הלאומי בישראל: כרטיסי לימוד, שאלות אמריקאיות ובוחן דמה">
+  <meta name="description" content="תרגול לבוחן בקורס יסודות הביטחון הלאומי בישראל: כרטיסי לימוד, שאלות רב-ברירה ובוחן דמה">
   <title>ביטחון לאומי - בוחן 15.12</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600&amp;display=swap">
@@ -13,9 +13,16 @@
   <script src="app.js" defer></script>
 </head>
 <body>
-  <header>
-    <div class="wrap topbar">
-      <a class="brand" href="#home">ביטחון לאומי - בוחן <bdi>15.12</bdi></a>
+  <header class="chrome" id="chrome">
+    <a class="brand" href="#home">ביטחון לאומי</a>
+    <nav class="places" id="places" aria-label="חלקי האתר">
+      <a href="#home" data-place="today"><span>היום</span></a>
+      <a href="#material" data-place="material"><span>החומר</span></a>
+      <a href="#errors" data-place="errors"><span>טעויות</span></a>
+      <a href="#mock" data-place="mock"><span>בוחן דמה</span></a>
+      <a href="#lecturer" data-place="lecturer"><span>המרצה</span></a>
+    </nav>
+    <div class="tools">
       <div id="deadline" class="quiet"></div>
       <label class="language" lang="en" dir="ltr">
         <input type="checkbox" role="switch" id="language">
@@ -23,6 +30,7 @@
       </label>
     </div>
   </header>
+  <nav class="subnav" id="subnav" aria-label="כרטיסיות היחידה" hidden></nav>
   <main class="wrap" id="main" tabindex="-1">
     <p>טוען את יחידות הלימוד…</p>
   </main>
