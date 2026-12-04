@@ -43,6 +43,7 @@ function defaultState() {
     days: {},
     mocks: [],
     activeMock: null,
+    episodes: {},
   };
 }
 
@@ -60,6 +61,7 @@ function loadState() {
       days: parsed.days && typeof parsed.days === 'object' ? parsed.days : {},
       mocks: Array.isArray(parsed.mocks) ? parsed.mocks.slice(0, 10) : [],
       activeMock: parsed.activeMock && typeof parsed.activeMock === 'object' ? parsed.activeMock : null,
+      episodes: parsed.episodes && typeof parsed.episodes === 'object' ? parsed.episodes : {},
     };
   } catch {
     return defaultState();
@@ -270,6 +272,8 @@ function icon(name, mirrored = false) {
     addPath('M9 2h6a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z');
     addPath('M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2');
     addPath('m9 14 2 2 4-4');
+  } else if (name === 'play') {
+    addPath('M7 4.5v15l12-7.5z');
   } else if (name === 'said') {
     addPath('M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z');
   }
@@ -375,9 +379,11 @@ function isValidUnit(data) {
 
 // --- Access key (hosted copy) ---
 // On the hosted site the unit files are AES-GCM ciphertext: {v, iv, ct}. The key reaches a
-// browser in one of two ways and is then kept there: once in the link (#k=..., removed from
-// the address bar), or by typing the site password, which opens the wrapped copy of the key
-// in content/lock.json. Local files are plain JSON and need no key.
+// browser in one of three ways and is then kept there: once in the link (#k=..., removed from
+// the address bar), by typing the site password, which opens the wrapped copy of the key
+// in content/lock.json, or through the class door: content/class.json holds the key wrapped
+// with the class Drive folder id, which the class site on this same origin keeps in the
+// browser, and which a link may carry as &d=... Local files are plain JSON and need no key.
 
 const ACCESS_KEY_STORAGE = 'natsec-quiz-k';
 // The key opened with the password, for a browser that blocks storage.
@@ -393,6 +399,56 @@ function takeAccessKey() {
     return typedAccessKey || window.localStorage.getItem(ACCESS_KEY_STORAGE);
   } catch {
     return match ? match[1] : typedAccessKey;
+  }
+}
+
+// Where the class site (orihamo.github.io/tzofen) keeps the class Drive folder id.
+const CLASS_ID_STORAGE = 'tzofen-home-v1-drive';
+
+// The class id from the link (taken out of the address bar, the route before it stays) or
+// from the class site's storage. Read only: this page never writes it.
+function takeClassId() {
+  const pattern = /[#&]d=([A-Za-z0-9_-]{20,80})(?=&|$)/;
+  const match = pattern.exec(window.location.hash);
+  if (match) {
+    const rest = window.location.hash.replace(pattern, '').replace(/^[#&]+/, '');
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#${rest || 'home'}`);
+    return match[1];
+  }
+  try {
+    return window.localStorage.getItem(CLASS_ID_STORAGE);
+  } catch {
+    return null;
+  }
+}
+
+function keepAccessKey(raw) {
+  typedAccessKey = window
+    .btoa(String.fromCharCode(...new Uint8Array(raw)))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+  try {
+    window.localStorage.setItem(ACCESS_KEY_STORAGE, typedAccessKey);
+  } catch {
+    // Storage blocked; the key stays in memory until the page closes.
+  }
+}
+
+// Opens content/class.json with the class id. False when there is no id, no file, or the id does not open it.
+async function unlockWithClass(classId) {
+  if (!classId) return false;
+  try {
+    const res = await fetch('content/class.json', { cache: 'no-store' });
+    if (!res.ok) return false;
+    const lock = await res.json();
+    const subtle = window.crypto.subtle;
+    const digest = await subtle.digest('SHA-256', new TextEncoder().encode(classId));
+    const wrapper = await subtle.importKey('raw', digest, 'AES-GCM', false, ['decrypt']);
+    keepAccessKey(await subtle.decrypt({ name: 'AES-GCM', iv: fromBase64(lock.iv) }, wrapper, fromBase64(lock.ct)));
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -423,19 +479,9 @@ async function unlockWithPassword(password) {
       false,
       ['decrypt']
     );
-    const raw = await subtle.decrypt({ name: 'AES-GCM', iv: fromBase64(lock.iv) }, wrapper, fromBase64(lock.ct));
-    typedAccessKey = window
-      .btoa(String.fromCharCode(...new Uint8Array(raw)))
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_')
-      .replace(/=+$/, '');
+    keepAccessKey(await subtle.decrypt({ name: 'AES-GCM', iv: fromBase64(lock.iv) }, wrapper, fromBase64(lock.ct)));
   } catch {
     return 'wrong';
-  }
-  try {
-    window.localStorage.setItem(ACCESS_KEY_STORAGE, typedAccessKey);
-  } catch {
-    // Storage blocked; the key stays in memory until the page closes.
   }
   return 'ok';
 }
@@ -504,7 +550,7 @@ async function loadUnits() {
 
 // --- The bar: five places, the days left, English ---
 
-const PLACE_ICON = { today: 'sun', material: 'book', errors: 'miss', mock: 'quiz', lecturer: 'said' };
+const PLACE_ICON = { today: 'sun', material: 'book', episodes: 'play', errors: 'miss', mock: 'quiz', lecturer: 'said' };
 
 function initChrome() {
   for (const a of document.querySelectorAll('#places a')) {
@@ -522,6 +568,7 @@ function placeOf(route) {
   if (route.name === 'errors') return 'errors';
   if (route.name === 'mock' || route.name === 'review') return 'mock';
   if (route.name === 'lecturer') return 'lecturer';
+  if (route.name === 'episodes') return 'episodes';
   return 'today';
 }
 
@@ -535,6 +582,7 @@ function syncChrome() {
   }
   const inMock = route.name === 'mock' && Boolean(app.state.activeMock);
   document.documentElement.classList.toggle('no-places', inMock || (app.locked && app.units.length === 0));
+  document.documentElement.classList.toggle('in-player', route.name === 'episodes' && route.arg !== '');
 }
 
 // The second pill: the cards of the unit that is open.
@@ -617,6 +665,8 @@ function renderCurrentRoute(focusMain = true) {
     renderMaterial(focusMain);
   } else if (route.name === 'lecturer') {
     renderLecturer(focusMain);
+  } else if (route.name === 'episodes') {
+    renderEpisodes(route.arg, focusMain);
   } else if (route.name === 'mock') {
     renderMock(focusMain);
   } else if (route.name === 'review' && route.arg !== '') {
@@ -1061,6 +1111,171 @@ function renderHome(focusMain) {
 
 function renderMaterial(focusMain) {
   renderScreen(el('div', { className: 'wide-screen' }, el('h1', null, 'החומר'), matrix(), unitList()), focusMain);
+}
+
+// --- #episodes: the video series. #episodes/4 plays episode 4 ---
+
+let episodesLoading = null;
+
+function loadEpisodes() {
+  if (!episodesLoading) {
+    episodesLoading = fetchContent('content/episodes.json', takeAccessKey()).then((data) =>
+      data && Array.isArray(data.episodes) ? data.episodes : []
+    );
+  }
+  return episodesLoading;
+}
+
+function clock(seconds) {
+  return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+}
+
+// A video of the hosted copy: 12 bytes of iv, then AES-GCM ciphertext. Returns an address the player can use.
+async function openMedia(path, accessKey, onProgress, signal) {
+  const res = await fetch(path, { signal });
+  if (!res.ok) throw new Error('missing');
+  const total = Number(res.headers.get('content-length')) || 0;
+  const reader = res.body.getReader();
+  const chunks = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    got += value.length;
+    if (total) onProgress(Math.min(99, Math.floor((got / total) * 100)));
+  }
+  const data = new Uint8Array(got);
+  let at = 0;
+  for (const c of chunks) {
+    data.set(c, at);
+    at += c.length;
+  }
+  const key = await window.crypto.subtle.importKey('raw', fromBase64(accessKey), 'AES-GCM', false, ['decrypt']);
+  const plain = await window.crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.subarray(0, 12) }, key, data.subarray(12));
+  return URL.createObjectURL(new Blob([plain], { type: 'video/mp4' }));
+}
+
+function reelCard(e) {
+  const seen = app.state.episodes[e.n] || {};
+  const part = !seen.done && seen.t > 5 ? Math.min(100, Math.round((seen.t / e.seconds) * 100)) : 0;
+  return el(
+    'li',
+    null,
+    el(
+      'a',
+      { className: 'reel', href: `#episodes/${e.n}` },
+      el(
+        'span',
+        { className: 'cover' },
+        el('img', { src: e.poster, alt: '', width: 540, height: 960, loading: 'lazy' }),
+        el('span', { className: 'badge' }, icon('play'), bdi(clock(e.seconds))),
+        seen.done ? el('span', { className: 'badge seen' }, icon('check'), 'נצפה') : null,
+        part ? el('span', { className: 'bar' }, el('span', { style: `inline-size: ${part}%` })) : null
+      ),
+      el('strong', null, 'פרק ', bdi(e.n), ': ', e.title),
+      el('span', { className: 'quiet small' }, e.chapters.join(' · '))
+    )
+  );
+}
+
+function renderEpisode(episodes, e, focusMain) {
+  const at = episodes.indexOf(e);
+  const prev = episodes[at - 1];
+  const next = episodes[at + 1];
+  const saved = app.state.episodes[e.n] || {};
+  const status = el('p', { className: 'quiet', role: 'status' });
+  const video = el('video', { controls: true, playsinline: true, preload: 'metadata', poster: e.poster });
+  const nextLink = next
+    ? el('a', { className: 'button', href: `#episodes/${next.n}` }, 'פרק ', bdi(next.n), ': ', next.title, icon('arrow', false))
+    : null;
+  const root = el(
+    'div',
+    { className: 'player' },
+    el('a', { className: 'text-action', href: '#episodes' }, icon('arrow', true), 'כל הפרקים'),
+    el('div', { className: 'stage' }, video),
+    status,
+    el('h1', null, 'פרק ', bdi(e.n), ': ', e.title),
+    el('p', { className: 'quiet' }, e.chapters.join(' · ')),
+    el(
+      'div',
+      { className: 'between' },
+      prev ? el('a', { className: 'text-action', href: `#episodes/${prev.n}` }, icon('arrow', true), 'הפרק הקודם') : el('span'),
+      nextLink
+    )
+  );
+
+  let shown = saved.t || 0;
+  video.addEventListener('loadedmetadata', () => {
+    if (!saved.done && saved.t > 5 && saved.t < video.duration - 5) video.currentTime = saved.t;
+  });
+  video.addEventListener('timeupdate', () => {
+    if (Math.abs(video.currentTime - shown) < 5) return;
+    shown = video.currentTime;
+    app.state.episodes[e.n] = { ...app.state.episodes[e.n], t: Math.floor(shown) };
+    saveState();
+  });
+  video.addEventListener('ended', () => {
+    app.state.episodes[e.n] = { t: 0, done: true };
+    saveState();
+    if (nextLink) nextLink.classList.add('primary');
+  });
+
+  renderScreen(root, focusMain);
+  const stop = new AbortController();
+  let address = null;
+  app.cleanup = () => {
+    stop.abort();
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    if (address) URL.revokeObjectURL(address);
+  };
+  const start = (src) => {
+    video.src = src;
+    // A phone may refuse to start with sound after the wait; the play button of the player then starts it.
+    video.play().catch(() => {});
+  };
+  if (!e.locked) {
+    start(e.video);
+    return;
+  }
+  status.textContent = 'מוריד את הפרק…';
+  openMedia(e.video, takeAccessKey(), (pct) => {
+    status.textContent = `מוריד את הפרק: ${pct}%`;
+  }, stop.signal)
+    .then((src) => {
+      address = src;
+      status.textContent = '';
+      start(src);
+    })
+    .catch((err) => {
+      if (err.name !== 'AbortError') status.textContent = 'הפרק לא נטען. בדקו את החיבור ונסו שוב.';
+    });
+}
+
+async function renderEpisodes(arg, focusMain) {
+  if (!episodesLoading) renderScreen(el('p', null, 'טוען את הפרקים…'), focusMain);
+  const episodes = await loadEpisodes();
+  const route = parseRoute();
+  if (route.name !== 'episodes' || route.arg !== arg) return; // the reader moved on while the list loaded
+  const one = episodes.find((e) => String(e.n) === arg);
+  if (one) {
+    renderEpisode(episodes, one, focusMain);
+    return;
+  }
+  const minutes = Math.round(episodes.reduce((sum, e) => sum + e.seconds, 0) / 60);
+  const root = el(
+    'div',
+    { className: 'wide-screen' },
+    el('h1', null, 'הסדרה'),
+    episodes.length
+      ? el('p', { className: 'progress' }, bdi(episodes.length), ' פרקים, ', bdi(minutes), ' דקות יחד. בכל פרק שלושה חלקים, סיכום ושתי שאלות.')
+      : el('p', { className: 'progress' }, 'הפרקים עוד לא עלו.'),
+    el('ul', { className: 'reels' }, episodes.map(reelCard)),
+    el('p', { className: 'quiet unofficial' }, 'הפרקים נכתבו מכרטיסי הלימוד שבאתר. הקריינות ממוחשבת, ולכן ייתכנו שגיאות הגייה.')
+  );
+  renderScreen(root, focusMain);
 }
 
 // --- #lecturer: how the lecturer words things ---
@@ -2428,12 +2643,14 @@ async function boot() {
   // Pasting the full link into a tab that already has the site open only changes the hash,
   // so the page does not load again by itself: take the key and reload.
   window.addEventListener('hashchange', () => {
-    if (/[#&]k=/.test(window.location.hash)) {
+    if (/[#&][kd]=/.test(window.location.hash)) {
       takeAccessKey();
       window.location.reload();
     }
   });
+  const classId = takeClassId();
   await loadUnits();
+  if (app.locked && app.units.length === 0 && (await unlockWithClass(classId))) await loadUnits();
   if (app.locked && app.units.length === 0) {
     renderLockScreen();
     return;

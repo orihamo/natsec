@@ -261,6 +261,29 @@ ol, ul.links { list-style: none; padding: 0; margin: 0; }
 .pairs td { inline-size: 50%; vertical-align: top; font-size: 16px; }
 .pairs tr > :last-child { text-align: start; }
 
+/* The video series: covers in a grid, and one episode in a tall frame */
+.reels { list-style: none; padding: 0; margin-block-start: 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 28px 16px; }
+.reel { display: grid; justify-items: start; align-content: start; gap: 4px; text-align: start; text-decoration: none; line-height: 1.4; }
+.reel:hover { text-decoration: none; }
+.reel strong { margin-block-start: 6px; }
+.cover { position: relative; display: block; inline-size: 100%; aspect-ratio: 9 / 16; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--wash); transition: border-color 200ms ease; }
+.reel:hover .cover { border-color: var(--edge); }
+.cover img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
+.badge { position: absolute; inset-block-end: 8px; inset-inline-start: 8px; display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px 2px 8px; border-radius: var(--round); background: rgb(20 20 16 / 0.72); color: #fffef9; font-size: 13px; }
+.badge .icon { inline-size: 14px; block-size: 14px; }
+.badge.seen { inset-block: 8px auto; }
+.cover .bar { position: absolute; inset-inline: 0; inset-block-end: 0; border-radius: 0; }
+.player { display: grid; gap: 8px; justify-items: start; }
+.player h1 { font-size: 24px; }
+.player .between { inline-size: 100%; margin-block-start: 8px; }
+.stage { justify-self: center; inline-size: min(100%, calc((100dvh - 190px) * 9 / 16)); aspect-ratio: 9 / 16; overflow: hidden; border-radius: var(--radius); background: #14140f; }
+.stage video { display: block; inline-size: 100%; block-size: 100%; object-fit: contain; }
+.player [role="status"]:empty { display: none; }
+@media (max-width: 959px) {
+  .in-player .places { display: none; }
+  .in-player body { padding-block-end: 0; }
+  main:has(.player) { padding-block: 8px 24px; }
+}
 /* The bar. Under 960px: a plain top line, and the five places float at the bottom as glass.
    Card numbers there are a plain row under the unit title, so only one thing floats on a phone.
    From 960px: one floating glass bar at the top holds the name, the places, the days left and English,
@@ -284,7 +307,7 @@ body { padding-block-end: calc(92px + env(safe-area-inset-bottom, 0px)); }
 .places {
   inset-block-end: calc(12px + env(safe-area-inset-bottom, 0px));
   inline-size: calc(100% - 24px); max-inline-size: 460px;
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; padding: 5px;
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; padding: 5px;
 }
 .places a {
   flex-direction: column; gap: 2px; min-block-size: 52px; padding: 4px 2px;
