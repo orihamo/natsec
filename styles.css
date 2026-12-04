@@ -106,6 +106,13 @@ button:disabled, .button[aria-disabled="true"] { color: var(--muted); cursor: de
   padding-inline: 0; background: var(--clear); border: 0; text-decoration: underline;
 }
 .text-action:hover { background: var(--clear); }
+.lock { display: grid; gap: 12px; justify-items: start; max-inline-size: 360px; }
+.lock p { margin: 0; }
+.lock input {
+  inline-size: 100%; min-block-size: 44px; padding: 8px 12px; background: var(--surface);
+  color: var(--text); border: 1px solid var(--edge); border-radius: var(--radius);
+}
+.lock-status { color: var(--bad); min-block-size: 1.5em; }
 .language { cursor: pointer; font-size: 15px; }
 .language:hover { text-decoration: underline; }
 .language input { inline-size: 18px; block-size: 18px; margin: 0; accent-color: var(--accent); }

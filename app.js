@@ -374,11 +374,14 @@ function isValidUnit(data) {
 }
 
 // --- Access key (hosted copy) ---
-// On the hosted site the unit files are AES-GCM ciphertext: {v, iv, ct}. The key arrives once
-// in the link (#k=...), is kept in this browser and removed from the address bar.
-// Local files are plain JSON and need no key.
+// On the hosted site the unit files are AES-GCM ciphertext: {v, iv, ct}. The key reaches a
+// browser in one of two ways and is then kept there: once in the link (#k=..., removed from
+// the address bar), or by typing the site password, which opens the wrapped copy of the key
+// in content/lock.json. Local files are plain JSON and need no key.
 
 const ACCESS_KEY_STORAGE = 'natsec-quiz-k';
+// The key opened with the password, for a browser that blocks storage.
+let typedAccessKey = null;
 
 function takeAccessKey() {
   const match = /[#&]k=([A-Za-z0-9_-]{43})(?:&|$)/.exec(window.location.hash);
@@ -387,15 +390,54 @@ function takeAccessKey() {
       window.localStorage.setItem(ACCESS_KEY_STORAGE, match[1]);
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#home`);
     }
-    return window.localStorage.getItem(ACCESS_KEY_STORAGE);
+    return typedAccessKey || window.localStorage.getItem(ACCESS_KEY_STORAGE);
   } catch {
-    return match ? match[1] : null;
+    return match ? match[1] : typedAccessKey;
   }
 }
 
 function fromBase64(text) {
   const binary = window.atob(text.replace(/-/g, '+').replace(/_/g, '/'));
   return Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+}
+
+// Opens content/lock.json with the typed password and keeps the key it holds.
+// Returns 'ok', 'wrong' (the password does not open it) or 'failed' (the file did not load).
+async function unlockWithPassword(password) {
+  let lock;
+  try {
+    const res = await fetch('content/lock.json', { cache: 'no-store' });
+    if (!res.ok) return 'failed';
+    lock = await res.json();
+  } catch {
+    return 'failed';
+  }
+  try {
+    const subtle = window.crypto.subtle;
+    const typed = new TextEncoder().encode(password.normalize('NFC').trim());
+    const base = await subtle.importKey('raw', typed, 'PBKDF2', false, ['deriveKey']);
+    const wrapper = await subtle.deriveKey(
+      { name: 'PBKDF2', hash: 'SHA-256', salt: fromBase64(lock.salt), iterations: lock.iter },
+      base,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['decrypt']
+    );
+    const raw = await subtle.decrypt({ name: 'AES-GCM', iv: fromBase64(lock.iv) }, wrapper, fromBase64(lock.ct));
+    typedAccessKey = window
+      .btoa(String.fromCharCode(...new Uint8Array(raw)))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+  } catch {
+    return 'wrong';
+  }
+  try {
+    window.localStorage.setItem(ACCESS_KEY_STORAGE, typedAccessKey);
+  } catch {
+    // Storage blocked; the key stays in memory until the page closes.
+  }
+  return 'ok';
 }
 
 async function openUnit(box, accessKey) {
@@ -2393,11 +2435,59 @@ async function boot() {
   });
   await loadUnits();
   if (app.locked && app.units.length === 0) {
-    renderScreen(el('p', null, 'האתר נעול. פתחו פעם אחת את הקישור המלא שקיבלתם, במכשיר הזה.'), false);
+    renderLockScreen();
     return;
   }
+  startRoutes();
+}
+
+function startRoutes() {
   renderCurrentRoute(false);
   window.addEventListener('hashchange', () => renderCurrentRoute(true));
+}
+
+// The hosted copy without a key: a password box. The password is typed once per browser.
+function renderLockScreen() {
+  const input = el('input', {
+    id: 'password',
+    type: 'password',
+    autocomplete: 'current-password',
+    autocapitalize: 'off',
+    autocorrect: 'off',
+    spellcheck: 'false',
+    required: true,
+  });
+  const button = el('button', { type: 'submit', className: 'primary' }, 'כניסה');
+  const status = el('p', { className: 'lock-status', role: 'alert' });
+  const form = el(
+    'form',
+    {
+      className: 'lock',
+      onSubmit: async (event) => {
+        event.preventDefault();
+        button.disabled = true;
+        status.textContent = '';
+        const result = await unlockWithPassword(input.value);
+        if (result === 'ok') {
+          await loadUnits();
+          if (!app.locked || app.units.length > 0) {
+            startRoutes();
+            return;
+          }
+        }
+        button.disabled = false;
+        status.textContent =
+          result === 'failed' ? 'הבדיקה לא הצליחה. בדקו את החיבור ונסו שוב.' : 'הסיסמה לא נכונה. נסו שוב.';
+        input.select();
+      },
+    },
+    el('p', null, 'האתר נעול. הקלידו את הסיסמה שקיבלתם, פעם אחת במכשיר הזה.'),
+    el('label', { for: 'password' }, 'סיסמה'),
+    input,
+    button,
+    status
+  );
+  renderScreen(form, false);
 }
 
 boot();
