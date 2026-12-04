@@ -439,8 +439,13 @@ function keepAccessKey(raw) {
 async function unlockWithClass(classId) {
   if (!classId) return false;
   try {
-    const res = await fetch('content/class.json', { cache: 'no-store' });
-    if (!res.ok) return false;
+    // One failed load would leave a classmate at a password box they have no password for: three tries.
+    let res = null;
+    for (let attempt = 0; attempt < 3 && !(res && res.ok); attempt += 1) {
+      if (attempt) await new Promise((done) => window.setTimeout(done, 700));
+      res = await fetch('content/class.json', { cache: 'no-store' }).catch(() => null);
+    }
+    if (!res || !res.ok) return false;
     const lock = await res.json();
     const subtle = window.crypto.subtle;
     const digest = await subtle.digest('SHA-256', new TextEncoder().encode(classId));
